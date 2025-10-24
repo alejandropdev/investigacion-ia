@@ -510,7 +510,7 @@ class VisualizadorMemetico:
     
     def __init__(self):
         self.root = tk.Tk()
-        self.root.title("Algoritmo Memetico - Ruta Mas Corta")
+        self.root.title("Algoritmo Memético - Búsqueda del Tesoro")
         self.root.geometry("800x700")
         
         self.mapa = Mapa()
@@ -629,21 +629,21 @@ class VisualizadorMemetico:
             self.canvas.create_line(i * CELL_SIZE, 0, i * CELL_SIZE, self.mapa.size * CELL_SIZE, fill='lightgray')
             self.canvas.create_line(0, i * CELL_SIZE, self.mapa.size * CELL_SIZE, i * CELL_SIZE, fill='lightgray')
         
-        # Dibujar obstaculos
+        # Dibujar obstaculos como rocas
         for i in range(self.mapa.size):
             for j in range(self.mapa.size):
                 if self.mapa.grid[i][j] == 1:
-                    x1, y1 = j * CELL_SIZE + 1, i * CELL_SIZE + 1
-                    x2, y2 = (j + 1) * CELL_SIZE - 1, (i + 1) * CELL_SIZE - 1
-                    self.canvas.create_rectangle(x1, y1, x2, y2, fill='black')
+                    x = j * CELL_SIZE + CELL_SIZE // 2
+                    y = i * CELL_SIZE + CELL_SIZE // 2
+                    self.canvas.create_text(x, y, text='🪨', font=('Arial', CELL_SIZE//2), tags="obstaculo")
         
-        # Dibujar punto inicial
+        # Dibujar punto inicial como persona
         start_x, start_y = self.mapa.start[1] * CELL_SIZE + CELL_SIZE // 2, self.mapa.start[0] * CELL_SIZE + CELL_SIZE // 2
-        self.canvas.create_oval(start_x - 8, start_y - 8, start_x + 8, start_y + 8, fill='green', outline='darkgreen')
+        self.canvas.create_text(start_x, start_y, text='🧑', font=('Arial', CELL_SIZE//2), tags="persona")
         
-        # Dibujar punto final
+        # Dibujar punto final como tesoro
         end_x, end_y = self.mapa.end[1] * CELL_SIZE + CELL_SIZE // 2, self.mapa.end[0] * CELL_SIZE + CELL_SIZE // 2
-        self.canvas.create_oval(end_x - 8, end_y - 8, end_x + 8, end_y + 8, fill='red', outline='darkred')
+        self.canvas.create_text(end_x, end_y, text='🏆', font=('Arial', CELL_SIZE//2), tags="tesoro")
     
     def _dibujar_ruta(self, individuo: Individuo):
         """Dibuja la ruta del individuo en el canvas."""
@@ -667,14 +667,19 @@ class VisualizadorMemetico:
             else:
                 break
         
-        # Dibujar la ruta
+        # Dibujar la ruta como huellas
         for i in range(len(puntos_ruta) - 1):
             x1 = puntos_ruta[i][1] * CELL_SIZE + CELL_SIZE // 2
             y1 = puntos_ruta[i][0] * CELL_SIZE + CELL_SIZE // 2
             x2 = puntos_ruta[i + 1][1] * CELL_SIZE + CELL_SIZE // 2
             y2 = puntos_ruta[i + 1][0] * CELL_SIZE + CELL_SIZE // 2
             
-            self.canvas.create_line(x1, y1, x2, y2, fill='blue', width=3, tags="ruta")
+            # Dibujar línea de conexión
+            self.canvas.create_line(x1, y1, x2, y2, fill='gold', width=2, tags="ruta")
+            
+            # Dibujar huella en cada punto intermedio
+            if i < len(puntos_ruta) - 1:
+                self.canvas.create_text(x1, y1, text='👣', font=('Arial', CELL_SIZE//4), tags="ruta")
     
     def _actualizar_informacion(self):
         """Actualiza la informacion mostrada en la interfaz."""
@@ -694,7 +699,7 @@ class VisualizadorMemetico:
             if self.pausado:
                 estado = "Pausado"
             if self.algoritmo.mejor_individuo.llego_al_final:
-                estado += " - ¡OBJETIVO ALCANZADO!"
+                estado += " - 🏆 ¡TESORO ENCONTRADO!"
             self.label_estado.config(text=f"Estado: {estado}")
     
     def iniciar(self):
@@ -825,10 +830,10 @@ class VisualizadorMemetico:
             if self.algoritmo.mejor_individuo.llego_al_final:
                 self.ejecutando = False
                 self._actualizar_informacion()
-                messagebox.showinfo("¡Éxito!", 
-                    f"¡Objetivo alcanzado en {self.algoritmo.generacion_actual} generaciones!\n"
-                    f"Mejor fitness: {self.algoritmo.mejor_individuo.fitness:.2f}\n"
-                    f"Longitud de ruta: {self.algoritmo.mejor_individuo.longitud_ruta}")
+                messagebox.showinfo("🏆 ¡Tesoro Encontrado!", 
+                    f"¡El tesoro fue encontrado en {self.algoritmo.generacion_actual} generaciones!\n"
+                    f"Puntuación: {self.algoritmo.mejor_individuo.fitness:.2f}\n"
+                    f"Pasos necesarios: {self.algoritmo.mejor_individuo.longitud_ruta}")
                 return
             
             # Continuar con la siguiente generacion
@@ -837,14 +842,14 @@ class VisualizadorMemetico:
             # Algoritmo terminado
             self.ejecutando = False
             self._actualizar_informacion()
-            mensaje = f"Algoritmo completado después de {self.var_max_generations.get()} generaciones!\n"
-            mensaje += f"Mejor fitness: {self.algoritmo.mejor_individuo.fitness:.2f}\n"
-            mensaje += f"Longitud de ruta: {self.algoritmo.mejor_individuo.longitud_ruta}\n"
+            mensaje = f"Búsqueda completada después de {self.var_max_generations.get()} generaciones!\n"
+            mensaje += f"Mejor puntuación: {self.algoritmo.mejor_individuo.fitness:.2f}\n"
+            mensaje += f"Pasos en la ruta: {self.algoritmo.mejor_individuo.longitud_ruta}\n"
             if self.algoritmo.mejor_individuo.llego_al_final:
-                mensaje += "¡Objetivo alcanzado!"
+                mensaje += "🏆 ¡Tesoro encontrado!"
             else:
-                mensaje += "Objetivo no alcanzado."
-            messagebox.showinfo("Completado", mensaje)
+                mensaje += "❌ Tesoro no encontrado."
+            messagebox.showinfo("Búsqueda Completada", mensaje)
     
     def ejecutar(self):
         """Inicia la aplicacion."""
