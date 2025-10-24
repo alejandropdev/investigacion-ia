@@ -527,9 +527,9 @@ class VisualizadorMemetico:
         main_frame = ttk.Frame(self.root)
         main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
         
-        # Canvas para el mapa
-        self.canvas = tk.Canvas(main_frame, width=MAP_SIZE * CELL_SIZE, 
-                               height=MAP_SIZE * CELL_SIZE, bg='white')
+        # Canvas para el mapa (se actualizará dinámicamente)
+        self.canvas = tk.Canvas(main_frame, width=self.mapa.size * CELL_SIZE, 
+                               height=self.mapa.size * CELL_SIZE, bg='white')
         self.canvas.pack(side=tk.LEFT, padx=(0, 10))
         
         # Panel de controles
@@ -563,27 +563,75 @@ class VisualizadorMemetico:
         self.label_estancamiento = ttk.Label(info_frame, text="Sin mejora: 0")
         self.label_estancamiento.pack(anchor=tk.W)
         
-        # Parametros
+        # Parametros editables
         params_frame = ttk.LabelFrame(control_frame, text="Parametros")
         params_frame.pack(fill=tk.X, pady=10)
         
-        ttk.Label(params_frame, text=f"Poblacion: {POPULATION_SIZE}").pack(anchor=tk.W)
-        ttk.Label(params_frame, text=f"Mutacion: {MUTATION_RATE}").pack(anchor=tk.W)
-        ttk.Label(params_frame, text=f"Cruce: {CROSSOVER_RATE}").pack(anchor=tk.W)
-        ttk.Label(params_frame, text=f"Busqueda Local: {LOCAL_SEARCH_PERCENTAGE*100}%").pack(anchor=tk.W)
+        # Tamaño del mapa
+        ttk.Label(params_frame, text="Tamaño del mapa:").pack(anchor=tk.W)
+        self.var_map_size = tk.IntVar(value=MAP_SIZE)
+        map_size_frame = ttk.Frame(params_frame)
+        map_size_frame.pack(fill=tk.X, pady=2)
+        ttk.Entry(map_size_frame, textvariable=self.var_map_size, width=10).pack(side=tk.LEFT)
+        ttk.Label(map_size_frame, text="x" + str(self.var_map_size.get())).pack(side=tk.LEFT, padx=(5,0))
+        
+        # Probabilidad de obstáculos
+        ttk.Label(params_frame, text="Probabilidad obstáculos:").pack(anchor=tk.W)
+        self.var_obstacle_prob = tk.DoubleVar(value=OBSTACLE_PROBABILITY)
+        obstacle_frame = ttk.Frame(params_frame)
+        obstacle_frame.pack(fill=tk.X, pady=2)
+        ttk.Entry(obstacle_frame, textvariable=self.var_obstacle_prob, width=10).pack(side=tk.LEFT)
+        ttk.Label(obstacle_frame, text="(0.0-1.0)").pack(side=tk.LEFT, padx=(5,0))
+        
+        # Tamaño de población
+        ttk.Label(params_frame, text="Tamaño población:").pack(anchor=tk.W)
+        self.var_population_size = tk.IntVar(value=POPULATION_SIZE)
+        ttk.Entry(params_frame, textvariable=self.var_population_size, width=10).pack(anchor=tk.W, pady=2)
+        
+        # Tasa de mutación
+        ttk.Label(params_frame, text="Tasa mutación:").pack(anchor=tk.W)
+        self.var_mutation_rate = tk.DoubleVar(value=MUTATION_RATE)
+        mutation_frame = ttk.Frame(params_frame)
+        mutation_frame.pack(fill=tk.X, pady=2)
+        ttk.Entry(mutation_frame, textvariable=self.var_mutation_rate, width=10).pack(side=tk.LEFT)
+        ttk.Label(mutation_frame, text="(0.0-1.0)").pack(side=tk.LEFT, padx=(5,0))
+        
+        # Tasa de cruce
+        ttk.Label(params_frame, text="Tasa cruce:").pack(anchor=tk.W)
+        self.var_crossover_rate = tk.DoubleVar(value=CROSSOVER_RATE)
+        crossover_frame = ttk.Frame(params_frame)
+        crossover_frame.pack(fill=tk.X, pady=2)
+        ttk.Entry(crossover_frame, textvariable=self.var_crossover_rate, width=10).pack(side=tk.LEFT)
+        ttk.Label(crossover_frame, text="(0.0-1.0)").pack(side=tk.LEFT, padx=(5,0))
+        
+        # Porcentaje búsqueda local
+        ttk.Label(params_frame, text="Búsqueda local:").pack(anchor=tk.W)
+        self.var_local_search = tk.DoubleVar(value=LOCAL_SEARCH_PERCENTAGE)
+        local_frame = ttk.Frame(params_frame)
+        local_frame.pack(fill=tk.X, pady=2)
+        ttk.Entry(local_frame, textvariable=self.var_local_search, width=10).pack(side=tk.LEFT)
+        ttk.Label(local_frame, text="(0.0-1.0)").pack(side=tk.LEFT, padx=(5,0))
+        
+        # Máximo generaciones
+        ttk.Label(params_frame, text="Máx. generaciones:").pack(anchor=tk.W)
+        self.var_max_generations = tk.IntVar(value=MAX_GENERATIONS)
+        ttk.Entry(params_frame, textvariable=self.var_max_generations, width=10).pack(anchor=tk.W, pady=2)
     
     def _dibujar_mapa(self):
         """Dibuja el mapa en el canvas."""
         self.canvas.delete("all")
         
+        # Actualizar tamaño del canvas
+        self.canvas.config(width=self.mapa.size * CELL_SIZE, height=self.mapa.size * CELL_SIZE)
+        
         # Dibujar cuadricula
-        for i in range(MAP_SIZE + 1):
-            self.canvas.create_line(i * CELL_SIZE, 0, i * CELL_SIZE, MAP_SIZE * CELL_SIZE, fill='lightgray')
-            self.canvas.create_line(0, i * CELL_SIZE, MAP_SIZE * CELL_SIZE, i * CELL_SIZE, fill='lightgray')
+        for i in range(self.mapa.size + 1):
+            self.canvas.create_line(i * CELL_SIZE, 0, i * CELL_SIZE, self.mapa.size * CELL_SIZE, fill='lightgray')
+            self.canvas.create_line(0, i * CELL_SIZE, self.mapa.size * CELL_SIZE, i * CELL_SIZE, fill='lightgray')
         
         # Dibujar obstaculos
-        for i in range(MAP_SIZE):
-            for j in range(MAP_SIZE):
+        for i in range(self.mapa.size):
+            for j in range(self.mapa.size):
                 if self.mapa.grid[i][j] == 1:
                     x1, y1 = j * CELL_SIZE + 1, i * CELL_SIZE + 1
                     x2, y2 = (j + 1) * CELL_SIZE - 1, (i + 1) * CELL_SIZE - 1
@@ -652,6 +700,8 @@ class VisualizadorMemetico:
     def iniciar(self):
         """Inicia la ejecucion del algoritmo."""
         if not self.ejecutando:
+            if not self._validar_parametros():
+                return
             self.ejecutando = True
             self.pausado = False
             self.algoritmo.inicializar_poblacion()
@@ -663,13 +713,96 @@ class VisualizadorMemetico:
         """Pausa la ejecucion del algoritmo."""
         self.pausado = True
     
+    def _validar_parametros(self) -> bool:
+        """Valida que los parámetros estén en rangos válidos."""
+        try:
+            map_size = self.var_map_size.get()
+            obstacle_prob = self.var_obstacle_prob.get()
+            population_size = self.var_population_size.get()
+            mutation_rate = self.var_mutation_rate.get()
+            crossover_rate = self.var_crossover_rate.get()
+            local_search = self.var_local_search.get()
+            max_generations = self.var_max_generations.get()
+            
+            if map_size < 5 or map_size > 30:
+                messagebox.showerror("Error", "Tamaño del mapa debe estar entre 5 y 30")
+                return False
+            
+            if obstacle_prob < 0.0 or obstacle_prob > 1.0:
+                messagebox.showerror("Error", "Probabilidad de obstáculos debe estar entre 0.0 y 1.0")
+                return False
+            
+            if population_size < 10 or population_size > 200:
+                messagebox.showerror("Error", "Tamaño de población debe estar entre 10 y 200")
+                return False
+            
+            if mutation_rate < 0.0 or mutation_rate > 1.0:
+                messagebox.showerror("Error", "Tasa de mutación debe estar entre 0.0 y 1.0")
+                return False
+            
+            if crossover_rate < 0.0 or crossover_rate > 1.0:
+                messagebox.showerror("Error", "Tasa de cruce debe estar entre 0.0 y 1.0")
+                return False
+            
+            if local_search < 0.0 or local_search > 1.0:
+                messagebox.showerror("Error", "Porcentaje de búsqueda local debe estar entre 0.0 y 1.0")
+                return False
+            
+            if max_generations < 10 or max_generations > 1000:
+                messagebox.showerror("Error", "Máximo de generaciones debe estar entre 10 y 1000")
+                return False
+            
+            return True
+            
+        except tk.TclError:
+            messagebox.showerror("Error", "Por favor ingrese valores numéricos válidos")
+            return False
+    
     def reiniciar(self):
-        """Reinicia el algoritmo."""
+        """Reinicia el algoritmo con nuevos parámetros."""
+        if not self._validar_parametros():
+            return
+            
         self.ejecutando = False
         self.pausado = False
+        
+        # Crear nuevo mapa con los parámetros actualizados
+        map_size = self.var_map_size.get()
+        obstacle_prob = self.var_obstacle_prob.get()
+        
+        # Crear mapa temporal para generar obstáculos
+        mapa_temp = Mapa(map_size)
+        mapa_temp.grid = [[0 for _ in range(map_size)] for _ in range(map_size)]
+        mapa_temp.start = (1, 1)
+        mapa_temp.end = (map_size - 2, map_size - 2)
+        
+        # Generar obstáculos con la nueva probabilidad
+        for i in range(map_size):
+            for j in range(map_size):
+                if (i, j) != mapa_temp.start and (i, j) != mapa_temp.end:
+                    if random.random() < obstacle_prob:
+                        mapa_temp.grid[i][j] = 1
+        
+        # Actualizar el mapa actual
+        self.mapa = mapa_temp
+        
+        # Crear nuevo algoritmo con parámetros actualizados
         self.algoritmo = AlgoritmoMemetico(self.mapa)
+        
+        # Actualizar constantes globales para el algoritmo
+        global POPULATION_SIZE, MUTATION_RATE, CROSSOVER_RATE, LOCAL_SEARCH_PERCENTAGE, MAX_GENERATIONS, MAX_PATH_LENGTH
+        POPULATION_SIZE = self.var_population_size.get()
+        MUTATION_RATE = self.var_mutation_rate.get()
+        CROSSOVER_RATE = self.var_crossover_rate.get()
+        LOCAL_SEARCH_PERCENTAGE = self.var_local_search.get()
+        MAX_GENERATIONS = self.var_max_generations.get()
+        MAX_PATH_LENGTH = map_size * 2
+        
         self._dibujar_mapa()
         self._actualizar_informacion()
+        
+        print(f"Mapa reiniciado: {map_size}x{map_size}, Obstáculos: {obstacle_prob:.2f}")
+        print(f"Nuevos parámetros: Población={POPULATION_SIZE}, Mutación={MUTATION_RATE:.2f}, Cruce={CROSSOVER_RATE:.2f}")
     
     def _ejecutar_algoritmo(self):
         """Ejecuta el algoritmo memetico con animacion."""
@@ -681,7 +814,7 @@ class VisualizadorMemetico:
             return
         
         # Ejecutar una generacion
-        if self.algoritmo.generacion_actual < MAX_GENERATIONS:
+        if self.algoritmo.generacion_actual < self.var_max_generations.get():
             self.algoritmo.nueva_generacion()
             
             # Actualizar visualizacion
@@ -704,7 +837,7 @@ class VisualizadorMemetico:
             # Algoritmo terminado
             self.ejecutando = False
             self._actualizar_informacion()
-            mensaje = f"Algoritmo completado después de {MAX_GENERATIONS} generaciones!\n"
+            mensaje = f"Algoritmo completado después de {self.var_max_generations.get()} generaciones!\n"
             mensaje += f"Mejor fitness: {self.algoritmo.mejor_individuo.fitness:.2f}\n"
             mensaje += f"Longitud de ruta: {self.algoritmo.mejor_individuo.longitud_ruta}\n"
             if self.algoritmo.mejor_individuo.llego_al_final:
