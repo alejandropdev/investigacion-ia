@@ -14,17 +14,19 @@ from typing import List, Tuple, Optional
 import time
 
 # Constantes del mapa
-MAP_SIZE = 20
+MAP_SIZE = 15
 CELL_SIZE = 25
 OBSTACLE_PROBABILITY = 0.2
 
 # Constantes del algoritmo genetico
 POPULATION_SIZE = 50
-MAX_GENERATIONS = 100
-MUTATION_RATE = 0.1
+MAX_GENERATIONS = 200
+MUTATION_RATE = 0.3
 CROSSOVER_RATE = 0.8
-LOCAL_SEARCH_PERCENTAGE = 0.2
+LOCAL_SEARCH_PERCENTAGE = 0.3
 MAX_PATH_LENGTH = MAP_SIZE * 2
+STAGNATION_THRESHOLD = 20  # Generaciones sin mejora antes de reiniciar
+DIVERSITY_THRESHOLD = 0.1  # Umbral de diversidad mínima
 
 # Direcciones de movimiento
 DIRECTIONS = [(0, -1), (1, 0), (0, 1), (-1, 0)]  # arriba, derecha, abajo, izquierda
@@ -101,54 +103,107 @@ class Individuo:
         return ruta
     
     def _evaluar_fitness(self):
-        """Evalua el fitness del individuo."""
+        """Evalua el fitness del individuo con mejor guia hacia el objetivo."""
         pos_actual = self.mapa.start
         longitud = 0
         penalizacion_colision = 0
-        penalizacion_longitud = 0
+        distancia_inicial = self.mapa.distancia_manhattan(self.mapa.start, self.mapa.end)
+        progreso_hacia_objetivo = 0
         
-        # Simular la ruta
-        for movimiento in self.ruta:
+        # Simular la ruta paso a paso
+        for i, movimiento in enumerate(self.ruta):
             dx, dy = DIRECTIONS[movimiento]
             nueva_pos = (pos_actual[0] + dx, pos_actual[1] + dy)
             
             if self.mapa.es_valida(nueva_pos):
                 pos_actual = nueva_pos
                 longitud += 1
+                
+                # Calcular progreso hacia el objetivo
+                distancia_actual = self.mapa.distancia_manhattan(pos_actual, self.mapa.end)
+                progreso_hacia_objetivo += max(0, distancia_inicial - distancia_actual)
+                distancia_inicial = distancia_actual
             else:
-                penalizacion_colision += 10  # Penalizar colisiones
+                penalizacion_colision += 20  # Penalizar colisiones más severamente
         
         # Verificar si llego al final
         if pos_actual == self.mapa.end:
             self.llego_al_final = True
-            # Fitness positivo basado en longitud (mas corta = mejor)
-            self.fitness = 1000 - longitud
+            # Fitness muy alto para rutas que llegan al objetivo
+            self.fitness = 10000 - longitud * 10  # Penalizar rutas muy largas
         else:
             self.llego_al_final = False
-            # Fitness negativo basado en distancia al objetivo
+            # Fitness basado en progreso hacia el objetivo y distancia final
             distancia_final = self.mapa.distancia_manhattan(pos_actual, self.mapa.end)
-            self.fitness = -distancia_final - penalizacion_colision - len(self.ruta)
+            
+            # Fitness que premia el progreso hacia el objetivo
+            fitness_progreso = progreso_hacia_objetivo * 100
+            fitness_distancia = -distancia_final * 50
+            fitness_longitud = -len(self.ruta) * 5
+            
+            self.fitness = fitness_progreso + fitness_distancia + fitness_longitud - penalizacion_colision
         
         self.longitud_ruta = longitud
     
     def aplicar_mutacion(self):
-        """Aplica mutacion al individuo."""
+        """Aplica mutacion al individuo con diferentes tipos de mutacion."""
         if random.random() < MUTATION_RATE and self.ruta:
-            # Mutacion: cambiar una direccion aleatoria
-            indice = random.randint(0, len(self.ruta) - 1)
-            self.ruta[indice] = random.randint(0, 3)
+            tipo_mutacion = random.choice(['cambio', 'insercion', 'eliminacion', 'inversion'])
+            
+            if tipo_mutacion == 'cambio' and len(self.ruta) > 0:
+                # Cambiar una direccion aleatoria
+                indice = random.randint(0, len(self.ruta) - 1)
+                self.ruta[indice] = random.randint(0, 3)
+                
+            elif tipo_mutacion == 'insercion' and len(self.ruta) < MAX_PATH_LENGTH:
+                # Insertar una nueva direccion
+                indice = random.randint(0, len(self.ruta))
+                nueva_direccion = random.randint(0, 3)
+                self.ruta.insert(indice, nueva_direccion)
+                
+            elif tipo_mutacion == 'eliminacion' and len(self.ruta) > 1:
+                # Eliminar una direccion
+                indice = random.randint(0, len(self.ruta) - 1)
+                del self.ruta[indice]
+                
+            elif tipo_mutacion == 'inversion' and len(self.ruta) > 2:
+                # Invertir una subsecuencia
+                inicio = random.randint(0, len(self.ruta) - 2)
+                fin = random.randint(inicio + 1, len(self.ruta) - 1)
+                self.ruta[inicio:fin+1] = self.ruta[inicio:fin+1][::-1]
+            
             self._evaluar_fitness()
     
     def cruzar_con(self, otro: 'Individuo') -> Tuple['Individuo', 'Individuo']:
-        """Cruza este individuo con otro para crear dos hijos."""
+        """Cruza este individuo con otro para crear dos hijos con crossover mejorado."""
         if not self.ruta or not otro.ruta:
             return copy.deepcopy(self), copy.deepcopy(otro)
         
-        # Crossover de un punto
-        punto_cruce = random.randint(1, min(len(self.ruta), len(otro.ruta)) - 1)
+        # Crossover uniforme con probabilidad de seleccionar de cada padre
+        hijo1_ruta = []
+        hijo2_ruta = []
         
-        hijo1_ruta = self.ruta[:punto_cruce] + otro.ruta[punto_cruce:]
-        hijo2_ruta = otro.ruta[:punto_cruce] + self.ruta[punto_cruce:]
+        max_len = max(len(self.ruta), len(otro.ruta))
+        
+        for i in range(max_len):
+            # Para cada posicion, elegir aleatoriamente de cual padre tomar
+            if i < len(self.ruta) and i < len(otro.ruta):
+                if random.random() < 0.5:
+                    hijo1_ruta.append(self.ruta[i])
+                    hijo2_ruta.append(otro.ruta[i])
+                else:
+                    hijo1_ruta.append(otro.ruta[i])
+                    hijo2_ruta.append(self.ruta[i])
+            elif i < len(self.ruta):
+                hijo1_ruta.append(self.ruta[i])
+                hijo2_ruta.append(random.randint(0, 3))  # Generar aleatorio
+            else:
+                hijo1_ruta.append(random.randint(0, 3))  # Generar aleatorio
+                hijo2_ruta.append(otro.ruta[i])
+        
+        # Limitar la longitud máxima
+        hijo1_ruta = hijo1_ruta[:MAX_PATH_LENGTH]
+        hijo2_ruta = hijo2_ruta[:MAX_PATH_LENGTH]
         
         hijo1 = Individuo(self.mapa, hijo1_ruta)
         hijo2 = Individuo(self.mapa, hijo2_ruta)
@@ -157,40 +212,157 @@ class Individuo:
 
 
 class BusquedaLocal:
-    """Implementa busqueda local 2-opt para refinamiento de rutas."""
+    """Implementa busqueda local mejorada para refinamiento de rutas."""
     
     @staticmethod
-    def aplicar_2opt(individuo: Individuo) -> Individuo:
-        """Aplica busqueda local 2-opt al individuo."""
+    def aplicar_busqueda_local(individuo: Individuo) -> Individuo:
+        """Aplica busqueda local mejorada al individuo."""
         mejor_individuo = copy.deepcopy(individuo)
         mejorado = True
+        iteraciones = 0
+        max_iteraciones = 50
         
-        while mejorado:
+        while mejorado and iteraciones < max_iteraciones:
             mejorado = False
-            ruta_actual = mejor_individuo.ruta.copy()
+            iteraciones += 1
             
-            # Intentar todas las inversiones posibles
-            for i in range(len(ruta_actual)):
-                for j in range(i + 2, len(ruta_actual)):
-                    # Crear nueva ruta invirtiendo la subsecuencia i-j
-                    nueva_ruta = ruta_actual[:i] + ruta_actual[i:j+1][::-1] + ruta_actual[j+1:]
-                    
-                    # Evaluar la nueva ruta
-                    nuevo_individuo = Individuo(individuo.mapa, nueva_ruta)
-                    
-                    if nuevo_individuo.fitness > mejor_individuo.fitness:
-                        mejor_individuo = nuevo_individuo
-                        mejorado = True
-                        break
-                
-                if mejorado:
+            # Intentar diferentes tipos de mejoras locales
+            mejoras = [
+                BusquedaLocal._mejorar_eliminando_ciclos,
+                BusquedaLocal._mejorar_acortando_ruta,
+                BusquedaLocal._mejorar_direccion_objetivo,
+                BusquedaLocal._mejorar_2opt
+            ]
+            
+            for mejora in mejoras:
+                candidato = mejora(mejor_individuo)
+                if candidato.fitness > mejor_individuo.fitness:
+                    mejor_individuo = candidato
+                    mejorado = True
                     break
+        
+        return mejor_individuo
+    
+    @staticmethod
+    def _mejorar_eliminando_ciclos(individuo: Individuo) -> Individuo:
+        """Elimina ciclos innecesarios en la ruta."""
+        if not individuo.ruta:
+            return copy.deepcopy(individuo)
+        
+        pos_actual = individuo.mapa.start
+        ruta_optimizada = []
+        posiciones_visitadas = {pos_actual: 0}
+        
+        for i, movimiento in enumerate(individuo.ruta):
+            dx, dy = DIRECTIONS[movimiento]
+            nueva_pos = (pos_actual[0] + dx, pos_actual[1] + dy)
+            
+            if individuo.mapa.es_valida(nueva_pos):
+                pos_actual = nueva_pos
+                
+                # Si ya visitamos esta posicion, eliminar el ciclo
+                if pos_actual in posiciones_visitadas:
+                    # Eliminar el ciclo
+                    inicio_ciclo = posiciones_visitadas[pos_actual]
+                    ruta_optimizada = ruta_optimizada[:inicio_ciclo]
+                    posiciones_visitadas = {k: v for k, v in posiciones_visitadas.items() if v < inicio_ciclo}
+                
+                ruta_optimizada.append(movimiento)
+                posiciones_visitadas[pos_actual] = len(ruta_optimizada) - 1
+            else:
+                break
+        
+        return Individuo(individuo.mapa, ruta_optimizada)
+    
+    @staticmethod
+    def _mejorar_acortando_ruta(individuo: Individuo) -> Individuo:
+        """Intenta acortar la ruta eliminando pasos innecesarios."""
+        if len(individuo.ruta) < 3:
+            return copy.deepcopy(individuo)
+        
+        mejor_ruta = individuo.ruta.copy()
+        
+        # Intentar eliminar cada paso y ver si mejora
+        for i in range(len(individuo.ruta)):
+            ruta_candidata = individuo.ruta[:i] + individuo.ruta[i+1:]
+            candidato = Individuo(individuo.mapa, ruta_candidata)
+            
+            if candidato.fitness > individuo.fitness:
+                mejor_ruta = ruta_candidata
+                break
+        
+        return Individuo(individuo.mapa, mejor_ruta)
+    
+    @staticmethod
+    def _mejorar_direccion_objetivo(individuo: Individuo) -> Individuo:
+        """Mejora la ruta moviéndose más directamente hacia el objetivo."""
+        if not individuo.ruta:
+            return copy.deepcopy(individuo)
+        
+        pos_actual = individuo.mapa.start
+        ruta_mejorada = []
+        
+        for movimiento in individuo.ruta:
+            dx, dy = DIRECTIONS[movimiento]
+            nueva_pos = (pos_actual[0] + dx, pos_actual[1] + dy)
+            
+            if individuo.mapa.es_valida(nueva_pos):
+                pos_actual = nueva_pos
+                
+                # Calcular dirección hacia el objetivo
+                dx_objetivo = individuo.mapa.end[0] - pos_actual[0]
+                dy_objetivo = individuo.mapa.end[1] - pos_actual[1]
+                
+                # Elegir movimiento que se acerque más al objetivo
+                mejor_movimiento = movimiento
+                mejor_distancia = float('inf')
+                
+                for i, (dx_dir, dy_dir) in enumerate(DIRECTIONS):
+                    pos_candidata = (pos_actual[0] + dx_dir, pos_actual[1] + dy_dir)
+                    if individuo.mapa.es_valida(pos_candidata):
+                        distancia = individuo.mapa.distancia_manhattan(pos_candidata, individuo.mapa.end)
+                        if distancia < mejor_distancia:
+                            mejor_distancia = distancia
+                            mejor_movimiento = i
+                
+                ruta_mejorada.append(mejor_movimiento)
+            else:
+                break
+        
+        return Individuo(individuo.mapa, ruta_mejorada)
+    
+    @staticmethod
+    def _mejorar_2opt(individuo: Individuo) -> Individuo:
+        """Aplica mejora 2-opt tradicional."""
+        mejor_individuo = copy.deepcopy(individuo)
+        
+        if len(individuo.ruta) < 3:
+            return mejor_individuo
+        
+        ruta_actual = mejor_individuo.ruta.copy()
+        
+        # Intentar todas las inversiones posibles
+        for i in range(len(ruta_actual)):
+            for j in range(i + 2, len(ruta_actual)):
+                # Crear nueva ruta invirtiendo la subsecuencia i-j
+                nueva_ruta = ruta_actual[:i] + ruta_actual[i:j+1][::-1] + ruta_actual[j+1:]
+                
+                # Evaluar la nueva ruta
+                nuevo_individuo = Individuo(individuo.mapa, nueva_ruta)
+                
+                if nuevo_individuo.fitness > mejor_individuo.fitness:
+                    mejor_individuo = nuevo_individuo
+                    ruta_actual = nueva_ruta
+                    break
+            
+            if mejor_individuo.fitness > individuo.fitness:
+                break
         
         return mejor_individuo
 
 
 class AlgoritmoMemetico:
-    """Implementa el algoritmo memetico completo."""
+    """Implementa el algoritmo memetico completo con deteccion de estancamiento."""
     
     def __init__(self, mapa: Mapa):
         self.mapa = mapa
@@ -198,6 +370,8 @@ class AlgoritmoMemetico:
         self.mejor_individuo = None
         self.generacion_actual = 0
         self.historial_fitness = []
+        self.generaciones_sin_mejora = 0
+        self.mejor_fitness_historico = float('-inf')
         
     def inicializar_poblacion(self):
         """Inicializa la poblacion con individuos aleatorios."""
@@ -209,10 +383,66 @@ class AlgoritmoMemetico:
         self._actualizar_mejor_individuo()
     
     def _actualizar_mejor_individuo(self):
-        """Actualiza el mejor individuo de la poblacion."""
+        """Actualiza el mejor individuo de la poblacion y detecta estancamiento."""
         mejor = max(self.poblacion, key=lambda x: x.fitness)
+        
         if self.mejor_individuo is None or mejor.fitness > self.mejor_individuo.fitness:
             self.mejor_individuo = copy.deepcopy(mejor)
+            self.generaciones_sin_mejora = 0
+            if mejor.fitness > self.mejor_fitness_historico:
+                self.mejor_fitness_historico = mejor.fitness
+        else:
+            self.generaciones_sin_mejora += 1
+    
+    def _calcular_diversidad(self) -> float:
+        """Calcula la diversidad de la poblacion."""
+        if len(self.poblacion) < 2:
+            return 0.0
+        
+        diversidad_total = 0.0
+        comparaciones = 0
+        
+        for i in range(len(self.poblacion)):
+            for j in range(i + 1, len(self.poblacion)):
+                # Calcular diferencia entre rutas
+                ruta1 = self.poblacion[i].ruta
+                ruta2 = self.poblacion[j].ruta
+                
+                # Calcular distancia de Hamming normalizada
+                max_len = max(len(ruta1), len(ruta2))
+                if max_len == 0:
+                    continue
+                
+                diferencias = 0
+                for k in range(max_len):
+                    val1 = ruta1[k] if k < len(ruta1) else -1
+                    val2 = ruta2[k] if k < len(ruta2) else -1
+                    if val1 != val2:
+                        diferencias += 1
+                
+                diversidad_total += diferencias / max_len
+                comparaciones += 1
+        
+        return diversidad_total / comparaciones if comparaciones > 0 else 0.0
+    
+    def _reiniciar_poblacion_parcial(self):
+        """Reinicia parcialmente la poblacion manteniendo los mejores individuos."""
+        # Mantener el 20% de los mejores individuos
+        num_mantener = max(1, int(POPULATION_SIZE * 0.2))
+        mejores_indices = sorted(range(len(self.poblacion)), 
+                               key=lambda i: self.poblacion[i].fitness, 
+                               reverse=True)[:num_mantener]
+        
+        nueva_poblacion = [copy.deepcopy(self.poblacion[i]) for i in mejores_indices]
+        
+        # Generar nuevos individuos aleatorios para el resto
+        while len(nueva_poblacion) < POPULATION_SIZE:
+            individuo = Individuo(self.mapa)
+            nueva_poblacion.append(individuo)
+        
+        self.poblacion = nueva_poblacion
+        self.generaciones_sin_mejora = 0
+        print(f"Poblacion reiniciada parcialmente en generacion {self.generacion_actual}")
     
     def seleccion_torneo(self, tamano_torneo: int = 3) -> Individuo:
         """Selecciona un individuo usando torneo."""
@@ -220,7 +450,14 @@ class AlgoritmoMemetico:
         return max(torneo, key=lambda x: x.fitness)
     
     def nueva_generacion(self):
-        """Genera una nueva generacion."""
+        """Genera una nueva generacion con deteccion de estancamiento."""
+        # Verificar si necesitamos reiniciar la poblacion
+        if self.generaciones_sin_mejora >= STAGNATION_THRESHOLD:
+            diversidad = self._calcular_diversidad()
+            if diversidad < DIVERSITY_THRESHOLD:
+                self._reiniciar_poblacion_parcial()
+                return
+        
         nueva_poblacion = []
         
         # Elitismo: mantener el mejor individuo
@@ -242,18 +479,23 @@ class AlgoritmoMemetico:
         # Truncar si excedemos el tamano
         nueva_poblacion = nueva_poblacion[:POPULATION_SIZE]
         
-        # Mutacion
-        for individuo in nueva_poblacion[1:]:  # No mutar el elitista
-            individuo.aplicar_mutacion()
+        # Mutacion adaptativa basada en estancamiento
+        tasa_mutacion_actual = MUTATION_RATE
+        if self.generaciones_sin_mejora > STAGNATION_THRESHOLD // 2:
+            tasa_mutacion_actual = min(0.8, MUTATION_RATE * 2)  # Aumentar mutacion
         
-        # Busqueda local en los mejores individuos
+        for individuo in nueva_poblacion[1:]:  # No mutar el elitista
+            if random.random() < tasa_mutacion_actual:
+                individuo.aplicar_mutacion()
+        
+        # Busqueda local mejorada en los mejores individuos
         num_local_search = int(POPULATION_SIZE * LOCAL_SEARCH_PERCENTAGE)
         mejores_indices = sorted(range(len(nueva_poblacion)), 
                                key=lambda i: nueva_poblacion[i].fitness, 
                                reverse=True)[:num_local_search]
         
         for i in mejores_indices:
-            nueva_poblacion[i] = BusquedaLocal.aplicar_2opt(nueva_poblacion[i])
+            nueva_poblacion[i] = BusquedaLocal.aplicar_busqueda_local(nueva_poblacion[i])
         
         self.poblacion = nueva_poblacion
         self._actualizar_mejor_individuo()
@@ -314,6 +556,12 @@ class VisualizadorMemetico:
         
         self.label_estado = ttk.Label(info_frame, text="Estado: Detenido")
         self.label_estado.pack(anchor=tk.W)
+        
+        self.label_diversidad = ttk.Label(info_frame, text="Diversidad: 0.00")
+        self.label_diversidad.pack(anchor=tk.W)
+        
+        self.label_estancamiento = ttk.Label(info_frame, text="Sin mejora: 0")
+        self.label_estancamiento.pack(anchor=tk.W)
         
         # Parametros
         params_frame = ttk.LabelFrame(control_frame, text="Parametros")
@@ -387,9 +635,18 @@ class VisualizadorMemetico:
             self.label_fitness.config(text=f"Mejor Fitness: {self.algoritmo.mejor_individuo.fitness:.2f}")
             self.label_longitud.config(text=f"Longitud Ruta: {self.algoritmo.mejor_individuo.longitud_ruta}")
             
+            # Calcular y mostrar diversidad
+            diversidad = self.algoritmo._calcular_diversidad()
+            self.label_diversidad.config(text=f"Diversidad: {diversidad:.3f}")
+            
+            # Mostrar generaciones sin mejora
+            self.label_estancamiento.config(text=f"Sin mejora: {self.algoritmo.generaciones_sin_mejora}")
+            
             estado = "Ejecutando" if self.ejecutando else "Detenido"
             if self.pausado:
                 estado = "Pausado"
+            if self.algoritmo.mejor_individuo.llego_al_final:
+                estado += " - ¡OBJETIVO ALCANZADO!"
             self.label_estado.config(text=f"Estado: {estado}")
     
     def iniciar(self):
@@ -431,13 +688,30 @@ class VisualizadorMemetico:
             self._dibujar_ruta(self.algoritmo.mejor_individuo)
             self._actualizar_informacion()
             
+            # Verificar si se alcanzo el objetivo
+            if self.algoritmo.mejor_individuo.llego_al_final:
+                self.ejecutando = False
+                self._actualizar_informacion()
+                messagebox.showinfo("¡Éxito!", 
+                    f"¡Objetivo alcanzado en {self.algoritmo.generacion_actual} generaciones!\n"
+                    f"Mejor fitness: {self.algoritmo.mejor_individuo.fitness:.2f}\n"
+                    f"Longitud de ruta: {self.algoritmo.mejor_individuo.longitud_ruta}")
+                return
+            
             # Continuar con la siguiente generacion
             self.root.after(200, self._ejecutar_algoritmo)
         else:
             # Algoritmo terminado
             self.ejecutando = False
             self._actualizar_informacion()
-            messagebox.showinfo("Completado", f"Algoritmo completado!\nMejor fitness: {self.algoritmo.mejor_individuo.fitness:.2f}\nLongitud de ruta: {self.algoritmo.mejor_individuo.longitud_ruta}")
+            mensaje = f"Algoritmo completado después de {MAX_GENERATIONS} generaciones!\n"
+            mensaje += f"Mejor fitness: {self.algoritmo.mejor_individuo.fitness:.2f}\n"
+            mensaje += f"Longitud de ruta: {self.algoritmo.mejor_individuo.longitud_ruta}\n"
+            if self.algoritmo.mejor_individuo.llego_al_final:
+                mensaje += "¡Objetivo alcanzado!"
+            else:
+                mensaje += "Objetivo no alcanzado."
+            messagebox.showinfo("Completado", mensaje)
     
     def ejecutar(self):
         """Inicia la aplicacion."""
