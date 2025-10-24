@@ -699,7 +699,7 @@ class VisualizadorMemetico:
             if self.pausado:
                 estado = "Pausado"
             if self.algoritmo.mejor_individuo.llego_al_final:
-                estado += " - 🏆 ¡TESORO ENCONTRADO!"
+                estado += " - Tesoro Encontrado"
             self.label_estado.config(text=f"Estado: {estado}")
     
     def iniciar(self):
@@ -830,8 +830,8 @@ class VisualizadorMemetico:
             if self.algoritmo.mejor_individuo.llego_al_final:
                 self.ejecutando = False
                 self._actualizar_informacion()
-                messagebox.showinfo("🏆 ¡Tesoro Encontrado!", 
-                    f"¡El tesoro fue encontrado en {self.algoritmo.generacion_actual} generaciones!\n"
+                messagebox.showinfo("Tesoro Encontrado", 
+                    f"El tesoro fue encontrado en {self.algoritmo.generacion_actual} generaciones\n"
                     f"Puntuación: {self.algoritmo.mejor_individuo.fitness:.2f}\n"
                     f"Pasos necesarios: {self.algoritmo.mejor_individuo.longitud_ruta}")
                 return
@@ -846,9 +846,9 @@ class VisualizadorMemetico:
             mensaje += f"Mejor puntuación: {self.algoritmo.mejor_individuo.fitness:.2f}\n"
             mensaje += f"Pasos en la ruta: {self.algoritmo.mejor_individuo.longitud_ruta}\n"
             if self.algoritmo.mejor_individuo.llego_al_final:
-                mensaje += "🏆 ¡Tesoro encontrado!"
+                mensaje += "Tesoro Encontrado"
             else:
-                mensaje += "❌ Tesoro no encontrado."
+                mensaje += "Tesoro no encontrado"
             messagebox.showinfo("Búsqueda Completada", mensaje)
     
     def ejecutar(self):
