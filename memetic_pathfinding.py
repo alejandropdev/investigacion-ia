@@ -15,7 +15,7 @@ import time
 
 # Constantes del mapa
 MAP_SIZE = 15
-CELL_SIZE = 25
+BASE_GRID_SIZE = 400  # Tamaño base del grid en píxeles
 OBSTACLE_PROBABILITY = 0.2
 
 # Constantes del algoritmo genetico
@@ -214,8 +214,10 @@ class Individuo:
 class BusquedaLocal:
     """Implementa busqueda local mejorada para refinamiento de rutas."""
     
-    @staticmethod
-    def aplicar_busqueda_local(individuo: Individuo) -> Individuo:
+    def __init__(self, visualizador=None):
+        self.visualizador = visualizador
+    
+    def aplicar_busqueda_local(self, individuo: Individuo) -> Individuo:
         """Aplica busqueda local mejorada al individuo."""
         mejor_individuo = copy.deepcopy(individuo)
         mejorado = True
@@ -236,6 +238,9 @@ class BusquedaLocal:
             
             for mejora in mejoras:
                 candidato = mejora(mejor_individuo)
+                # Registrar intento de búsqueda local
+                if self.visualizador:
+                    self.visualizador.busquedas_locales.append(candidato)
                 if candidato.fitness > mejor_individuo.fitness:
                     mejor_individuo = candidato
                     mejorado = True
@@ -364,7 +369,7 @@ class BusquedaLocal:
 class AlgoritmoMemetico:
     """Implementa el algoritmo memetico completo con deteccion de estancamiento."""
     
-    def __init__(self, mapa: Mapa):
+    def __init__(self, mapa: Mapa, visualizador=None):
         self.mapa = mapa
         self.poblacion = []
         self.mejor_individuo = None
@@ -372,6 +377,7 @@ class AlgoritmoMemetico:
         self.historial_fitness = []
         self.generaciones_sin_mejora = 0
         self.mejor_fitness_historico = float('-inf')
+        self.busqueda_local = BusquedaLocal(visualizador)
         
     def inicializar_poblacion(self):
         """Inicializa la poblacion con individuos aleatorios."""
@@ -495,7 +501,7 @@ class AlgoritmoMemetico:
                                reverse=True)[:num_local_search]
         
         for i in mejores_indices:
-            nueva_poblacion[i] = BusquedaLocal.aplicar_busqueda_local(nueva_poblacion[i])
+            nueva_poblacion[i] = self.busqueda_local.aplicar_busqueda_local(nueva_poblacion[i])
         
         self.poblacion = nueva_poblacion
         self._actualizar_mejor_individuo()
@@ -514,12 +520,18 @@ class VisualizadorMemetico:
         self.root.geometry("800x700")
         
         self.mapa = Mapa()
-        self.algoritmo = AlgoritmoMemetico(self.mapa)
+        self.algoritmo = AlgoritmoMemetico(self.mapa, self)
         self.ejecutando = False
         self.pausado = False
+        self.rutas_exploradas = []  # Para almacenar todas las rutas exploradas
+        self.busquedas_locales = []  # Para almacenar intentos de búsqueda local
         
         self._crear_interfaz()
         self._dibujar_mapa()
+    
+    def _calcular_tamano_celda(self) -> int:
+        """Calcula el tamaño de celda dinámico basado en el tamaño del mapa."""
+        return BASE_GRID_SIZE // self.mapa.size
     
     def _crear_interfaz(self):
         """Crea la interfaz grafica."""
@@ -528,8 +540,9 @@ class VisualizadorMemetico:
         main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
         
         # Canvas para el mapa (se actualizará dinámicamente)
-        self.canvas = tk.Canvas(main_frame, width=self.mapa.size * CELL_SIZE, 
-                               height=self.mapa.size * CELL_SIZE, bg='white')
+        cell_size = self._calcular_tamano_celda()
+        self.canvas = tk.Canvas(main_frame, width=self.mapa.size * cell_size, 
+                               height=self.mapa.size * cell_size, bg='white')
         self.canvas.pack(side=tk.LEFT, padx=(0, 10))
         
         # Panel de controles
@@ -562,6 +575,20 @@ class VisualizadorMemetico:
         
         self.label_estancamiento = ttk.Label(info_frame, text="Sin mejora: 0")
         self.label_estancamiento.pack(anchor=tk.W)
+        
+        # Controles de visualizacion
+        viz_frame = ttk.LabelFrame(control_frame, text="Visualizacion")
+        viz_frame.pack(fill=tk.X, pady=10)
+        
+        self.var_mostrar_todas_rutas = tk.BooleanVar(value=True)
+        ttk.Checkbutton(viz_frame, text="Mostrar todas las rutas", 
+                       variable=self.var_mostrar_todas_rutas).pack(anchor=tk.W)
+        
+        self.var_mostrar_busqueda_local = tk.BooleanVar(value=True)
+        ttk.Checkbutton(viz_frame, text="Mostrar búsqueda local", 
+                       variable=self.var_mostrar_busqueda_local).pack(anchor=tk.W)
+        
+        ttk.Button(viz_frame, text="Limpiar rutas", command=self._limpiar_rutas).pack(pady=5, fill=tk.X)
         
         # Parametros editables
         params_frame = ttk.LabelFrame(control_frame, text="Parametros")
@@ -621,29 +648,32 @@ class VisualizadorMemetico:
         """Dibuja el mapa en el canvas."""
         self.canvas.delete("all")
         
+        # Calcular tamaño de celda dinámico
+        cell_size = self._calcular_tamano_celda()
+        
         # Actualizar tamaño del canvas
-        self.canvas.config(width=self.mapa.size * CELL_SIZE, height=self.mapa.size * CELL_SIZE)
+        self.canvas.config(width=self.mapa.size * cell_size, height=self.mapa.size * cell_size)
         
         # Dibujar cuadricula
         for i in range(self.mapa.size + 1):
-            self.canvas.create_line(i * CELL_SIZE, 0, i * CELL_SIZE, self.mapa.size * CELL_SIZE, fill='lightgray')
-            self.canvas.create_line(0, i * CELL_SIZE, self.mapa.size * CELL_SIZE, i * CELL_SIZE, fill='lightgray')
+            self.canvas.create_line(i * cell_size, 0, i * cell_size, self.mapa.size * cell_size, fill='lightgray')
+            self.canvas.create_line(0, i * cell_size, self.mapa.size * cell_size, i * cell_size, fill='lightgray')
         
         # Dibujar obstaculos como rocas
         for i in range(self.mapa.size):
             for j in range(self.mapa.size):
                 if self.mapa.grid[i][j] == 1:
-                    x = j * CELL_SIZE + CELL_SIZE // 2
-                    y = i * CELL_SIZE + CELL_SIZE // 2
-                    self.canvas.create_text(x, y, text='🪨', font=('Arial', CELL_SIZE//2), tags="obstaculo")
+                    x = j * cell_size + cell_size // 2
+                    y = i * cell_size + cell_size // 2
+                    self.canvas.create_text(x, y, text='🪨', font=('Arial', max(8, cell_size//2)), tags="obstaculo")
         
         # Dibujar punto inicial como persona
-        start_x, start_y = self.mapa.start[1] * CELL_SIZE + CELL_SIZE // 2, self.mapa.start[0] * CELL_SIZE + CELL_SIZE // 2
-        self.canvas.create_text(start_x, start_y, text='🧑', font=('Arial', CELL_SIZE//2), tags="persona")
+        start_x, start_y = self.mapa.start[1] * cell_size + cell_size // 2, self.mapa.start[0] * cell_size + cell_size // 2
+        self.canvas.create_text(start_x, start_y, text='🧑', font=('Arial', max(8, cell_size//2)), tags="persona")
         
         # Dibujar punto final como tesoro
-        end_x, end_y = self.mapa.end[1] * CELL_SIZE + CELL_SIZE // 2, self.mapa.end[0] * CELL_SIZE + CELL_SIZE // 2
-        self.canvas.create_text(end_x, end_y, text='🏆', font=('Arial', CELL_SIZE//2), tags="tesoro")
+        end_x, end_y = self.mapa.end[1] * cell_size + cell_size // 2, self.mapa.end[0] * cell_size + cell_size // 2
+        self.canvas.create_text(end_x, end_y, text='🏆', font=('Arial', max(8, cell_size//2)), tags="tesoro")
     
     def _dibujar_ruta(self, individuo: Individuo):
         """Dibuja la ruta del individuo en el canvas."""
@@ -652,6 +682,9 @@ class VisualizadorMemetico:
         
         if not individuo.ruta:
             return
+        
+        # Calcular tamaño de celda dinámico
+        cell_size = self._calcular_tamano_celda()
         
         pos_actual = self.mapa.start
         puntos_ruta = [pos_actual]
@@ -669,17 +702,76 @@ class VisualizadorMemetico:
         
         # Dibujar la ruta como huellas
         for i in range(len(puntos_ruta) - 1):
-            x1 = puntos_ruta[i][1] * CELL_SIZE + CELL_SIZE // 2
-            y1 = puntos_ruta[i][0] * CELL_SIZE + CELL_SIZE // 2
-            x2 = puntos_ruta[i + 1][1] * CELL_SIZE + CELL_SIZE // 2
-            y2 = puntos_ruta[i + 1][0] * CELL_SIZE + CELL_SIZE // 2
+            x1 = puntos_ruta[i][1] * cell_size + cell_size // 2
+            y1 = puntos_ruta[i][0] * cell_size + cell_size // 2
+            x2 = puntos_ruta[i + 1][1] * cell_size + cell_size // 2
+            y2 = puntos_ruta[i + 1][0] * cell_size + cell_size // 2
             
             # Dibujar línea de conexión
-            self.canvas.create_line(x1, y1, x2, y2, fill='gold', width=2, tags="ruta")
+            self.canvas.create_line(x1, y1, x2, y2, fill='gold', width=max(1, cell_size//12), tags="ruta")
             
             # Dibujar huella en cada punto intermedio
             if i < len(puntos_ruta) - 1:
-                self.canvas.create_text(x1, y1, text='👣', font=('Arial', CELL_SIZE//4), tags="ruta")
+                self.canvas.create_text(x1, y1, text='👣', font=('Arial', max(6, cell_size//4)), tags="ruta")
+    
+    def _dibujar_todas_las_rutas(self):
+        """Dibuja todas las rutas exploradas en colores diferentes."""
+        if not self.var_mostrar_todas_rutas.get():
+            return
+            
+        cell_size = self._calcular_tamano_celda()
+        
+        # Dibujar rutas de la población actual
+        for i, individuo in enumerate(self.algoritmo.poblacion):
+            if individuo.ruta:
+                self._dibujar_ruta_individual(individuo, cell_size, 'lightblue', f"ruta_pob_{i}")
+    
+    def _dibujar_busquedas_locales(self):
+        """Dibuja los intentos de búsqueda local."""
+        if not self.var_mostrar_busqueda_local.get():
+            return
+            
+        cell_size = self._calcular_tamano_celda()
+        
+        # Dibujar búsquedas locales recientes
+        for i, ruta in enumerate(self.busquedas_locales[-10:]):  # Solo las últimas 10
+            if ruta:
+                self._dibujar_ruta_individual(ruta, cell_size, 'lightgreen', f"busqueda_local_{i}")
+    
+    def _dibujar_ruta_individual(self, individuo: Individuo, cell_size: int, color: str, tag: str):
+        """Dibuja una ruta individual con un color específico."""
+        if not individuo.ruta:
+            return
+            
+        pos_actual = self.mapa.start
+        puntos_ruta = [pos_actual]
+        
+        # Simular la ruta
+        for movimiento in individuo.ruta:
+            dx, dy = DIRECTIONS[movimiento]
+            nueva_pos = (pos_actual[0] + dx, pos_actual[1] + dy)
+            
+            if self.mapa.es_valida(nueva_pos):
+                pos_actual = nueva_pos
+                puntos_ruta.append(pos_actual)
+            else:
+                break
+        
+        # Dibujar la ruta
+        for i in range(len(puntos_ruta) - 1):
+            x1 = puntos_ruta[i][1] * cell_size + cell_size // 2
+            y1 = puntos_ruta[i][0] * cell_size + cell_size // 2
+            x2 = puntos_ruta[i + 1][1] * cell_size + cell_size // 2
+            y2 = puntos_ruta[i + 1][0] * cell_size + cell_size // 2
+            
+            self.canvas.create_line(x1, y1, x2, y2, fill=color, width=1, tags=tag)
+    
+    def _limpiar_rutas(self):
+        """Limpia todas las rutas exploradas del canvas."""
+        self.canvas.delete("ruta_pob")
+        self.canvas.delete("busqueda_local")
+        self.rutas_exploradas.clear()
+        self.busquedas_locales.clear()
     
     def _actualizar_informacion(self):
         """Actualiza la informacion mostrada en la interfaz."""
@@ -792,7 +884,7 @@ class VisualizadorMemetico:
         self.mapa = mapa_temp
         
         # Crear nuevo algoritmo con parámetros actualizados
-        self.algoritmo = AlgoritmoMemetico(self.mapa)
+        self.algoritmo = AlgoritmoMemetico(self.mapa, self)
         
         # Actualizar constantes globales para el algoritmo
         global POPULATION_SIZE, MUTATION_RATE, CROSSOVER_RATE, LOCAL_SEARCH_PERCENTAGE, MAX_GENERATIONS, MAX_PATH_LENGTH
@@ -803,6 +895,7 @@ class VisualizadorMemetico:
         MAX_GENERATIONS = self.var_max_generations.get()
         MAX_PATH_LENGTH = map_size * 2
         
+        self._limpiar_rutas()
         self._dibujar_mapa()
         self._actualizar_informacion()
         
@@ -824,6 +917,8 @@ class VisualizadorMemetico:
             
             # Actualizar visualizacion
             self._dibujar_ruta(self.algoritmo.mejor_individuo)
+            self._dibujar_todas_las_rutas()
+            self._dibujar_busquedas_locales()
             self._actualizar_informacion()
             
             # Verificar si se alcanzo el objetivo
